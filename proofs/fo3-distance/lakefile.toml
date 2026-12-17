@@ -1,0 +1,6 @@
+name = "fo3_distance"
+version = "0.1.0"
+defaultTargets = ["FO3Distance"]
+
+[[lean_lib]]
+name = "FO3Distance"

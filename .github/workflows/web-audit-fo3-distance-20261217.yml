@@ -1,0 +1,61 @@
+name: Web audit FO3 radius-one scoped Lean certificate
+
+on:
+  push:
+    branches: [research/lean-fo3-distance-20261217]
+    paths:
+      - 'proofs/fo3-distance/**'
+      - '.github/workflows/web-audit-fo3-distance-20261217.yml'
+permissions:
+  contents: read
+jobs:
+  scoped-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: proofs/fo3-distance
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+      - name: Compile three-variable semantics and kernel-check concrete separation
+        shell: bash
+        working-directory: proofs/fo3-distance
+        run: |
+          set -euo pipefail
+          test "$(head -n 1 lean-toolchain)" = 'leanprover/lean4:v4.29.0'
+          out="$RUNNER_TEMP/fo3-distance"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/HEAD.txt"
+          sha256sum FO3Distance.lean > "$out/SHA256SUMS"
+          lake env lean FO3Distance.lean 2>&1 | tee "$out/LEAN.log"
+          python3 - "$out/LEAN.log" <<'PY'
+          import pathlib, re, sys
+          log = pathlib.Path(sys.argv[1]).read_text()
+          allowed = {"propext", "Classical.choice", "Quot.sound"}
+          expected = {"FO4.ConstraintIsolation." + n for n in (
+              "distanceFormula_rank", "distanceFormula_semantics", "connectedSentence_rank",
+              "connectedSentence_semantics", "cycle8_rooted_one_paths",
+              "twoCycle4_rooted_one_paths", "cycle8_reach_two",
+              "twoCycle4_cross_not_reached", "concrete_fo3_distinguishing_sentence")}
+          found = {}
+          for name, axioms in re.findall(r"'([^']+)' depends on axioms:\s*\[([^\]]*)\]", log):
+              assert name not in found
+              found[name] = {s.strip() for s in axioms.split(",") if s.strip()}
+          for name in re.findall(r"'([^']+)' does not depend on any axioms", log):
+              assert name not in found
+              found[name] = set()
+          assert set(found) == expected, (set(found),expected)
+          assert all(a <= allowed for a in found.values()), found
+          print("AXIOM_AUDIT_PASS_9_OF_9")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fo3-distance-receipts
+          path: ${{ runner.temp }}/fo3-distance/
+          if-no-files-found: warn
